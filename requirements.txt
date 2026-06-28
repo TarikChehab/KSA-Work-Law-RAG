@@ -1,0 +1,20 @@
+# KSA Saudi Labor Law RAG — Python deps
+# Target: Python 3.12 (torch / sentence-transformers have wheels; 3.14 does not yet)
+
+fastapi
+uvicorn[standard]
+pydantic
+python-dotenv
+pandas
+
+# RAG / embeddings / vector store
+langchain-chroma
+langchain-huggingface
+langchain-community
+chromadb
+sentence-transformers
+torch
+einops              # required by jinaai/jina-embeddings-v3
+
+# LLM
+google-generativeai

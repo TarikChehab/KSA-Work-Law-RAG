@@ -1,0 +1,15 @@
+# Secrets
+.env
+pass.env
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Vector store / data (large, generated)
+chroma_db/
+
+# OS
+.DS_Store
