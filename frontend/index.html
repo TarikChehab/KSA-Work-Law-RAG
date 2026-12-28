@@ -178,6 +178,12 @@
             hideElement(errorBox);
         }
 
+        // تحويل النص إلى HTML آمن قبل إدراجه في الصفحة
+        function escapeHtml(value) {
+            const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+            return String(value ?? '').replace(/[&<>"']/g, char => entities[char]);
+        }
+
         // عرض النتائج
         function displayResults(data) {
             resultsBox.innerHTML = `
@@ -200,7 +206,7 @@
                         </svg>
                         <h3 class="text-lg font-bold text-blue-900">المطلوب</h3>
                     </div>
-                    <p class="text-blue-800 text-lg">${data.rewritten_query}</p>
+                    <p class="text-blue-800 text-lg">${escapeHtml(data.rewritten_query)}</p>
                 </div>
 
 
@@ -215,19 +221,19 @@
                     <div class="space-y-6">
                         <div class="bg-white p-6 rounded-2xl shadow-sm">
                             <h4 class="font-bold text-slate-700 mb-3 text-lg">📝 السؤال:</h4>
-                            <p class="text-slate-800 text-lg">${data.answer.question}</p>
+                            <p class="text-slate-800 text-lg">${escapeHtml(data.answer.question)}</p>
                         </div>
                         <div class="bg-white p-6 rounded-2xl shadow-sm border-r-4 border-emerald-500">
                             <h4 class="font-bold text-emerald-700 mb-3 text-lg">⚖️ الإجابة القانونية:</h4>
-                            <p class="text-slate-800 text-lg leading-relaxed whitespace-pre-line">${data.answer.legal_answer}</p>
+                            <p class="text-slate-800 text-lg leading-relaxed whitespace-pre-line">${escapeHtml(data.answer.legal_answer)}</p>
                         </div>
                         <div class="bg-white p-6 rounded-2xl shadow-sm border-r-4 border-amber-400">
                             <h4 class="font-bold text-amber-700 mb-3 text-lg">📖 المادة المرجعية:</h4>
-                            <p class="text-slate-800 text-lg leading-relaxed">${data.answer.referenced_article}</p>
+                            <p class="text-slate-800 text-lg leading-relaxed">${escapeHtml(data.answer.referenced_article)}</p>
                         </div>
                         <div class="bg-gradient-to-br from-green-50 to-emerald-50 p-6 rounded-2xl shadow-sm border-r-4 border-green-400">
                             <h4 class="font-bold text-green-700 mb-3 text-lg">💡 الشرح المبسط:</h4>
-                            <p class="text-slate-800 text-lg leading-relaxed">${data.answer.simplified}</p>
+                            <p class="text-slate-800 text-lg leading-relaxed">${escapeHtml(data.answer.simplified)}</p>
                         </div>
                     </div>
                 </div>
@@ -243,16 +249,16 @@
                         ${data.articles.map(article => `
                             <div class="p-6 bg-slate-50 rounded-2xl border-r-4 border-emerald-500 hover:shadow-lg transition-shadow">
                                 <div class="flex items-start justify-between mb-4">
-                                    <h4 class="text-xl font-bold text-slate-800 flex-1">${article.title}</h4>
+                                    <h4 class="text-xl font-bold text-slate-800 flex-1">${escapeHtml(article.title)}</h4>
                                     <span class="bg-emerald-100 text-emerald-800 px-4 py-1 rounded-full text-sm font-bold whitespace-nowrap mr-3">
-                                        المادة ${article.article_id}
+                                        المادة ${escapeHtml(article.article_id)}
                                     </span>
                                 </div>
-                                <p class="text-slate-700 text-lg leading-relaxed mb-4">${article.content}</p>
+                                <p class="text-slate-700 text-lg leading-relaxed mb-4">${escapeHtml(article.content)}</p>
                                 ${article.part || article.chapter ? `
                                     <div class="flex flex-wrap gap-3 text-sm">
-                                        ${article.part ? `<span class="bg-blue-100 text-blue-800 px-3 py-1 rounded-lg">📂 ${article.part}</span>` : ''}
-                                        ${article.chapter ? `<span class="bg-purple-100 text-purple-800 px-3 py-1 rounded-lg">📄 ${article.chapter}</span>` : ''}
+                                        ${article.part ? `<span class="bg-blue-100 text-blue-800 px-3 py-1 rounded-lg">📂 ${escapeHtml(article.part)}</span>` : ''}
+                                        ${article.chapter ? `<span class="bg-purple-100 text-purple-800 px-3 py-1 rounded-lg">📄 ${escapeHtml(article.chapter)}</span>` : ''}
                                     </div>
                                 ` : ''}
                             </div>

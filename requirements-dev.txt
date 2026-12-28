@@ -1,7 +1,9 @@
-# Enough to run the tests: no torch, no model downloads
+# Everything the tests import; the heavy model packages are stubbed.
 fastapi
-pandas
+uvicorn
 python-dotenv
-google-genai>=3.12,<4
-httpx
+pandas
+langchain-chroma
 pytest
+httpx
+google-genai>=3.12,<4

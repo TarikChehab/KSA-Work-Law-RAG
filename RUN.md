@@ -52,11 +52,25 @@ for the dataset, or supply your own Saudi Labor Law CSV matching the schema abov
 open frontend/index.html
 ```
 
+`build_chroma.py` can be rerun safely: it updates the existing store and removes
+entries that are no longer in the CSV.
+
+## Network settings (optional, in `.env`)
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `API_HOST` | `127.0.0.1` | Address the API listens on. `0.0.0.0` exposes it to your network, and the API has no login. |
+| `API_ALLOWED_ORIGINS` | `null` | Comma-separated browser origins that may call the API. `null` is what browsers send for a page opened from disk. If you serve the page from a web server, set that address instead, e.g. `https://example.com`. |
+
+Any website can make a browser send the `null` origin through a sandboxed frame, so
+remove it from `API_ALLOWED_ORIGINS` if you no longer open the page from disk.
+
 ## Tests
 
-No dataset, model downloads or API key needed:
+The tests need no dataset, model download or API key. The page test also needs `node`,
+and is skipped without it.
 
 ```bash
-pip install -r requirements-dev.txt
-python -m pytest
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
 ```
