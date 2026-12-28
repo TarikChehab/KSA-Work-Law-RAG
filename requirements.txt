@@ -10,7 +10,6 @@ pandas
 # RAG / embeddings / vector store
 langchain-chroma
 langchain-huggingface
-langchain-community
 chromadb
 sentence-transformers
 torch

@@ -6,6 +6,8 @@ import pandas as pd
 from dotenv import load_dotenv
 import os
 import asyncio
+import logging
+import unicodedata
 
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -18,16 +20,26 @@ load_dotenv("pass.env")
 
 genai.configure(api_key=os.getenv("google_api_key"))
 
+logger = logging.getLogger(__name__)
+
+# ========== إعدادات الشبكة ==========
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
+# "null" is the origin browsers send for a page opened from disk (frontend/index.html).
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("API_ALLOWED_ORIGINS", "null").split(",")
+    if origin.strip()
+]
+
 # ========== إعداد FastAPI ==========
 app = FastAPI(title="Legal RAG API", version="1.0.0")
 
 # إضافة CORS للسماح بالاتصال من المتصفح
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 # ========== Models للطلبات والردود ==========
@@ -83,6 +95,10 @@ df = pd.read_csv(
 print("✅ تم تحميل جميع النماذج بنجاح!")
 
 # ========== دوال مساعدة ==========
+def to_western_digits(text: str) -> str:
+    """تحويل الأرقام العربية (٧٧) والفارسية (۷۷) إلى أرقام غربية (77)"""
+    return "".join(str(unicodedata.decimal(char, char)) for char in text)
+
 async def rewrite_query(query: str) -> str:
     """إعادة صياغة السؤال"""
     rewriter_prompt = f"""
@@ -106,7 +122,8 @@ Rules:
 
 async def search_direct_article(article_id: str) -> List[dict]:
     """البحث المباشر عن مادة محددة"""
-    match = df[df["article_id"] == article_id]
+    article_ids = df["article_id"].map(to_western_digits, na_action="ignore")
+    match = df[article_ids == to_western_digits(article_id)]
     
     results = []
     if not match.empty:
@@ -266,7 +283,7 @@ async def search_legal_query(request: QueryRequest):
         
         # 1) إعادة صياغة السؤال
         rewritten = await rewrite_query(query)
-        cleaned = rewritten.replace(" ", "")
+        cleaned = to_western_digits(rewritten.replace(" ", ""))
         
         # 2) تحديد نوع البحث
         articles = []
@@ -304,14 +321,15 @@ async def search_legal_query(request: QueryRequest):
         
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
+        logger.exception("Search request failed")
         raise HTTPException(
             status_code=500,
-            detail=f"خطأ في المعالجة: {str(e)}"
+            detail="حدث خطأ أثناء معالجة الطلب"
         )
 
 if __name__ == "__main__":
     import uvicorn
     print("🚀 بدء تشغيل السيرفر على http://localhost:8000")
     print("📚 وثائق API: http://localhost:8000/docs")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=API_HOST, port=8000)
