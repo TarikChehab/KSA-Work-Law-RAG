@@ -11,5 +11,9 @@ __pycache__/
 # Vector store / data (large, generated)
 chroma_db/
 
+# Law text, built by scripts/build_dataset.py (see RUN.md for why it is not committed)
+laws_with_QA_langchain_combined.csv
+data/nzam-3ml-combined-text-final.csv
+
 # OS
 .DS_Store
