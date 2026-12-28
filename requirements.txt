@@ -6,6 +6,7 @@ uvicorn[standard]
 pydantic
 python-dotenv
 pandas
+beautifulsoup4      # scripts/build_dataset.py
 
 # RAG / embeddings / vector store
 langchain-chroma
