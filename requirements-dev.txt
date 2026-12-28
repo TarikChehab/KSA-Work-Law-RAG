@@ -1,0 +1,7 @@
+# Enough to run the tests: no torch, no model downloads
+fastapi
+pandas
+python-dotenv
+google-genai>=3.12,<4
+httpx
+pytest

@@ -33,6 +33,9 @@ for the dataset, or supply your own Saudi Labor Law CSV matching the schema abov
 
 ```bash
 # 1. Put your Gemini key in .env  ->  google_api_key=...
+#    Optional, to change models:
+#    GEMINI_ANSWER_MODEL=gemini-helium            (writes the answer)
+#    GEMINI_REWRITE_MODEL=gemini-3.5-flash-lite   (rewrites the question)
 
 # 2. Place the dataset files
 #    ./laws_with_QA_langchain_combined.csv
@@ -47,4 +50,13 @@ for the dataset, or supply your own Saudi Labor Law CSV matching the schema abov
 
 # 5. Open the UI
 open frontend/index.html
+```
+
+## Tests
+
+No dataset, model downloads or API key needed:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
