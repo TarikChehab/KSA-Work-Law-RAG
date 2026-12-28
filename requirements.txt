@@ -10,11 +10,10 @@ pandas
 # RAG / embeddings / vector store
 langchain-chroma
 langchain-huggingface
-langchain-community
 chromadb
 sentence-transformers
 torch
 einops              # required by jinaai/jina-embeddings-v3
 
 # LLM
-google-generativeai
+google-genai>=3.12,<4

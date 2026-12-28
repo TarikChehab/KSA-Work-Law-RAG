@@ -1,22 +1,39 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 from typing import List, Optional
 import pandas as pd
 from dotenv import load_dotenv
 import os
 import asyncio
+import logging
+import unicodedata
 
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 from sentence_transformers import CrossEncoder
-import google.generativeai as genai
+from google import genai
 
 # ========== تحميل المفاتيح ==========
 load_dotenv()
 load_dotenv("pass.env")
 
-genai.configure(api_key=os.getenv("google_api_key"))
+# عند غياب google_api_key تقرأ المكتبة GEMINI_API_KEY أو GOOGLE_API_KEY
+gemini_client = genai.Client(api_key=os.getenv("google_api_key") or None)
+
+REWRITE_MODEL = os.getenv("GEMINI_REWRITE_MODEL") or "gemini-3.5-flash-lite"
+ANSWER_MODEL = os.getenv("GEMINI_ANSWER_MODEL") or "gemini-helium"
+
+logger = logging.getLogger(__name__)
+
+# ========== إعدادات الشبكة ==========
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
+# "null" is the origin browsers send for a page opened from disk (frontend/index.html).
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("API_ALLOWED_ORIGINS", "null").split(",")
+    if origin.strip()
+]
 
 # ========== إعداد FastAPI ==========
 app = FastAPI(title="Legal RAG API", version="1.0.0")
@@ -24,10 +41,9 @@ app = FastAPI(title="Legal RAG API", version="1.0.0")
 # إضافة CORS للسماح بالاتصال من المتصفح
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 # ========== Models للطلبات والردود ==========
@@ -53,11 +69,29 @@ class SearchResponse(BaseModel):
     answer: AnswerResponse
     search_type: str
 
+class GeminiAnswer(BaseModel):
+    """شكل الرد المطلوب من Gemini (structured output)"""
+    question: str = Field(description="The user's question, corrected into a clear legal question, in Arabic.")
+    direct_article_found: bool = Field(
+        description="True only if the legal context contains text that directly answers the question."
+    )
+    legal_answer: str = Field(
+        description="The full legal answer in Arabic, based only on the legal context. Empty if direct_article_found is false."
+    )
+    referenced_article: str = Field(
+        description="The article number(s) the answer relies on, in Arabic. Empty if direct_article_found is false."
+    )
+    simplified: str = Field(
+        description="A short plain-language Arabic explanation of the legal answer. Empty if direct_article_found is false."
+    )
+
+NO_ARTICLE_ANSWER = "لا توجد مادة مباشرة في النظام لهذه الحالة."
+NO_ARTICLE_REFERENCE = "لا يوجد"
+ANSWER_FAILED = "تعذّر توليد إجابة مكتملة، يرجى المحاولة مرة أخرى"
+ANSWER_ATTEMPTS = 2
+
 # ========== تهيئة النماذج ==========
 print("🔄 جاري تحميل النماذج...")
-
-rewriter_llm = genai.GenerativeModel("gemini-2.5-flash-lite")
-answer_llm = genai.GenerativeModel("gemini-2.5-flash")
 
 embeddings = HuggingFaceEmbeddings(
     model_name="jinaai/jina-embeddings-v3",
@@ -83,6 +117,10 @@ df = pd.read_csv(
 print("✅ تم تحميل جميع النماذج بنجاح!")
 
 # ========== دوال مساعدة ==========
+def to_western_digits(text: str) -> str:
+    """تحويل الأرقام العربية (٧٧) والفارسية (۷۷) إلى أرقام غربية (77)"""
+    return "".join(str(unicodedata.decimal(char, char)) for char in text)
+
 async def rewrite_query(query: str) -> str:
     """إعادة صياغة السؤال"""
     rewriter_prompt = f"""
@@ -98,15 +136,16 @@ Rules:
 {query}
 """
     
-    rewritten_obj = await asyncio.to_thread(
-        rewriter_llm.generate_content, 
-        rewriter_prompt
+    response = await gemini_client.aio.models.generate_content(
+        model=REWRITE_MODEL,
+        contents=rewriter_prompt
     )
-    return rewritten_obj.text.strip()
+    return (response.text or "").strip() or query
 
 async def search_direct_article(article_id: str) -> List[dict]:
     """البحث المباشر عن مادة محددة"""
-    match = df[df["article_id"] == article_id]
+    article_ids = df["article_id"].map(to_western_digits, na_action="ignore")
+    match = df[article_ids == to_western_digits(article_id)]
     
     results = []
     if not match.empty:
@@ -154,6 +193,31 @@ async def search_semantic(query: str, k: int = 12, top_n: int = 5) -> List[dict]
     
     return results
 
+def parse_answer(response_text: Optional[str], query: str) -> Optional[dict]:
+    """تحويل رد Gemini إلى حقول الإجابة، أو None إذا كان الرد ناقصًا"""
+    try:
+        reply = GeminiAnswer.model_validate_json(response_text or "")
+    except ValidationError:
+        return None
+
+    question = reply.question.strip() or query
+
+    if not reply.direct_article_found:
+        return {
+            "question": question,
+            "legal_answer": NO_ARTICLE_ANSWER,
+            "referenced_article": NO_ARTICLE_REFERENCE,
+            "simplified": NO_ARTICLE_ANSWER
+        }
+
+    answer = {
+        "question": question,
+        "legal_answer": reply.legal_answer.strip(),
+        "referenced_article": reply.referenced_article.strip(),
+        "simplified": reply.simplified.strip()
+    }
+    return answer if all(answer.values()) else None
+
 async def generate_answer(query: str, articles: List[dict]) -> dict:
     """توليد الإجابة النهائية"""
     # تجهيز السياق
@@ -164,9 +228,9 @@ You are an advanced Arabic legal assistant.
 
 Tasks:
 1-Correct the user's question without changing its meaning.
-2-Use only the official legal texts when generating the answer.
-3-If no direct legal text exists, respond with: "There is no direct article in the law for this case."
-4-Answer in Arabic only.
+2-Use only the official legal texts below when generating the answer.
+3-If no legal text below directly answers the question, set direct_article_found to false.
+4-Answer in Arabic only, as plain text without Markdown.
 
 ---
 
@@ -175,54 +239,22 @@ Tasks:
 
 ❓ **Original User Question:**
 {query}
-
-**Write in the following format:**
-
-Question: 
-[Rewrite the user's question into a clear legal question {query}]
-
-Referenced Article:
-[Specify the article number(s) referenced in the answer]
-
-Simplified Answer: 
-[provide a clear and concise simplified explanation of the legal answer]
 """
     
-    final_response_obj = await asyncio.to_thread(
-        answer_llm.generate_content,
-        final_prompt
-    )
-    response_text = final_response_obj.text.strip()
-    
-    # تحليل الإجابة
-    parts = {
-        "question": query,
-        "legal_answer": "",
-        "referenced_article": "",
-        "simplified": ""
-    }
-    
-    lines = response_text.split("\n")
-    current_section = None
-    
-    for line in lines:
-        line = line.strip()
-        if line.startswith("Question:"):
-            current_section = "question"
-            parts["question"] = line.replace("Question:", "").strip()
-        elif line.startswith("Legal Answer:"):
-            current_section = "legal_answer"
-        elif line.startswith("Referenced Article:"):
-            current_section = "referenced_article"
-        elif line.startswith("Simplified Answer:"):
-            current_section = "simplified"
-        elif current_section and line:
-            if parts[current_section]:
-                parts[current_section] += " " + line
-            else:
-                parts[current_section] = line
-    
-    return parts
+    for _ in range(ANSWER_ATTEMPTS):
+        response = await gemini_client.aio.models.generate_content(
+            model=ANSWER_MODEL,
+            contents=final_prompt,
+            config={
+                "response_mime_type": "application/json",
+                "response_json_schema": GeminiAnswer.model_json_schema()
+            }
+        )
+        answer = parse_answer(response.text, query)
+        if answer:
+            return answer
+
+    raise HTTPException(status_code=502, detail=ANSWER_FAILED)
 
 # ========== API Endpoints ==========
 @app.get("/")
@@ -266,7 +298,7 @@ async def search_legal_query(request: QueryRequest):
         
         # 1) إعادة صياغة السؤال
         rewritten = await rewrite_query(query)
-        cleaned = rewritten.replace(" ", "")
+        cleaned = to_western_digits(rewritten.replace(" ", ""))
         
         # 2) تحديد نوع البحث
         articles = []
@@ -304,14 +336,15 @@ async def search_legal_query(request: QueryRequest):
         
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
+        logger.exception("Search request failed")
         raise HTTPException(
             status_code=500,
-            detail=f"خطأ في المعالجة: {str(e)}"
+            detail="حدث خطأ أثناء معالجة الطلب"
         )
 
 if __name__ == "__main__":
     import uvicorn
     print("🚀 بدء تشغيل السيرفر على http://localhost:8000")
     print("📚 وثائق API: http://localhost:8000/docs")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=API_HOST, port=8000)

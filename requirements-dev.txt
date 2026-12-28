@@ -1,0 +1,9 @@
+# Everything the tests import; the heavy model packages are stubbed.
+fastapi
+uvicorn
+python-dotenv
+pandas
+langchain-chroma
+pytest
+httpx
+google-genai>=3.12,<4
